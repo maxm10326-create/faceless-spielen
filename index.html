@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>FACELESS</title>
+<meta name="claude:search" content="Kampfspiel im Browser für Handy und PC: zwei gesichtslose, gepanzerte Krieger kämpfen in einer großen Betonhalle. Mit Schlägen, Tritten, Sprungangriffen, Schlagfolgen und Super-Treffern, gegen den Computer oder im Training. Dunkle, filmische 3D-Grafik, Tasten auf dem Bildschirm oder Tastatur und Gamepad.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#05070b;color:#edf4fa;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;font:17px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color-scheme:dark}
+canvas{display:block;position:fixed;inset:0;outline:none}
+#start{position:fixed;inset:0;border:0;padding:0;margin:0;width:100%;height:100%;color:inherit;font:inherit;text-align:left;cursor:pointer;background:#05070b url(poster.jpg) 72% 50%/cover no-repeat;transition:opacity .45s}
+#start::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#05070be8 0%,#05070b99 38%,#05070b00 72%)}
+#start.weg{opacity:0;pointer-events:none}
+#start:focus-visible .hinweis{outline:2px solid #8cccff;outline-offset:10px}
+.text{position:absolute;left:clamp(24px,6vw,96px);right:24px;bottom:clamp(28px,12vh,120px);display:block}
+.name{display:block;font-size:clamp(46px,11vw,132px);font-weight:900;letter-spacing:.06em;line-height:1}
+.hinweis{display:inline-block;margin-top:18px;font-size:clamp(18px,2.6vw,28px);font-weight:600}
+.bereit .hinweis{animation:puls 1.5s ease-in-out infinite}
+.balken{display:block;width:min(420px,72vw);height:4px;margin-top:18px;background:#ffffff2e}
+.balken i{display:block;height:100%;width:0;background:#edf4fa;transition:width .2s}
+.bereit .balken,.fehler .balken{visibility:hidden}
+@keyframes puls{50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){.bereit .hinweis{animation:none}#start{transition:none}}
+</style>
+
+</head>
+<body>
+<canvas id="canvas" tabindex="0">Dieser Browser kann das Spiel nicht anzeigen.</canvas>
+<button id="start" type="button"><span class="text"><span class="name">FACELESS</span><span class="hinweis" id="hinweis" role="status">Wird geladen</span><span class="balken"><i id="balken"></i></span></span></button>
+<script>
+// Browser geben Ton erst nach einer Berührung frei. Hier merken wir uns die Tonausgabe des Spiels, um sie beim Antippen zu wecken.
+const tonquellen = [];
+{
+  const Basis = window.AudioContext || window.webkitAudioContext;
+  const WERT = Object.getOwnPropertyDescriptor(AudioParam.prototype, 'value');
+  if (Basis) window.AudioContext = class extends Basis {
+    constructor(...werte) {
+      super(...werte);
+      tonquellen.push(this);
+      // Begrenzer wie am PC: Bis 0,85 bleibt alles genau, wie es ist, darüber biegen sich nur die Spitzen weich unter 1. Sonst kracht es bei schweren Treffern.
+      const WEIT = 3, ENDE = 0.85, REST = 0.14, PUNKTE = 6001;
+      const biegen = super.createWaveShaper(), leiser = super.createGain();
+      biegen.curve = Float32Array.from({ length: PUNKTE }, (_, i) => {
+        const wert = (i / (PUNKTE - 1) * 2 - 1) * WEIT, hoch = Math.abs(wert);
+        return hoch <= ENDE ? wert : Math.sign(wert) * (ENDE + REST * Math.tanh((hoch - ENDE) / REST));
+      });
+      leiser.gain.value = 1 / WEIT;
+      // Das Spiel liefert sechs Kanäle. Erst auf zwei mischen, dann begrenzen
+      leiser.channelCount = 2;
+      leiser.channelCountMode = 'explicit';
+      leiser.connect(biegen);
+      biegen.connect(super.destination);
+      this.ausgang = leiser;
+    }
+    get destination() { return this.ausgang || super.destination; }
+    // Das Spiel ändert Lautstärken in Sprüngen, das knackt. Nur der erste Wert gilt sofort, jeder weitere gleitet in rund 15 ms.
+    createGain() {
+      const ton = this, knoten = super.createGain(), regler = knoten.gain;
+      let neu = true;
+      Object.defineProperty(regler, 'value', {
+        configurable: true,
+        get: () => WERT.get.call(regler),
+        set(wert) {
+          if (neu || ton.state !== 'running') WERT.set.call(regler, wert);
+          else regler.setTargetAtTime(wert, ton.currentTime, 0.005);
+          neu = false;
+        },
+      });
+      return knoten;
+    }
+  };
+}
+</script>
+<script src="index.js"></script>
+<script>
+{
+  const EINSTELLUNG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":7049868,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+  if (location.hash === '#messen') EINSTELLUNG.args = ['--', '--messen'];
+  const start = document.getElementById('start');
+  const hinweis = document.getElementById('hinweis');
+  const balken = document.getElementById('balken');
+  const leinwand = document.getElementById('canvas');
+  const groesse = Object.values(EINSTELLUNG.fileSizes || {}).reduce((a, b) => a + b, 0);
+  let bereit = false;
+
+  const fehler = (text, grund) => {
+    console.error(grund);
+    start.classList.add('fehler');
+    hinweis.textContent = text;
+  };
+  // Das Spiel ruft dies auf, sobald der Titel fertig aufgebaut ist
+  window.facelessReady = () => {
+    bereit = true;
+    start.classList.add('bereit');
+    hinweis.textContent = matchMedia('(pointer:coarse)').matches ? 'Antippen zum Starten' : 'Klicken zum Starten';
+    start.focus();
+  };
+  const wecken = () => tonquellen.forEach(ton => { if (ton.state !== 'running') ton.resume().catch(() => {}); });
+  start.addEventListener('click', async () => {
+    if (!bereit) return;
+    wecken();
+    start.classList.add('weg');
+    setTimeout(() => start.remove(), 500);
+    leinwand.focus();
+    if (matchMedia('(pointer:coarse)').matches) {
+      // Vollbild und Querformat, wo der Browser es erlaubt. Ohne geht es genauso weiter.
+      try {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+        await screen.orientation.lock('landscape');
+      } catch (grund) { console.info('Kein Vollbild:', grund && grund.message); }
+    }
+  });
+  for (const art of ['pointerup', 'touchend', 'keydown']) addEventListener(art, wecken, { passive: true });
+  // Nach einem Anruf oder Appwechsel bleibt der Ton sonst stumm, bis man wieder tippt
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) wecken(); });
+  addEventListener('contextmenu', e => e.preventDefault());
+
+  const fehlt = Engine.getMissingFeatures({ threads: false });
+  if (fehlt.length) {
+    fehler('Dieser Browser kann das Spiel leider nicht starten. Bitte einen aktuellen Browser nehmen.', fehlt.join(', '));
+  } else {
+    new Engine(EINSTELLUNG).startGame({
+      onProgress(jetzt, alles) {
+        const teil = Math.min(1, jetzt / (alles || groesse || 1));
+        balken.style.width = (teil * 100).toFixed(1) + '%';
+        hinweis.textContent = teil < 1 ? `Wird geladen: ${Math.round(teil * 100)} %` : 'Halle wird aufgebaut';
+      },
+    }).catch(grund => fehler('Das Laden hat nicht geklappt. Bitte die Seite neu laden.', grund));
+  }
+}
+</script>
+</body>
+</html>
+

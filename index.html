@@ -77,8 +77,12 @@ const tonquellen = [];
 <script src="index.js"></script>
 <script>
 {
-  const EINSTELLUNG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":11367032,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
-  if (location.hash === '#messen') EINSTELLUNG.args = ['--', '--messen'];
+  const EINSTELLUNG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":11815492,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+  // Schalter in der Adresse, auch mehrere: #messen, #box, #mensch, #box+mensch
+  const schalter = location.hash.slice(1).split('+').filter((wort) => ['messen', 'box', 'mensch'].includes(wort));
+  // Auf den Testseiten ist Boxen immer an
+  if (!schalter.includes('messen') && !schalter.includes('box')) schalter.push('box');
+  if (schalter.length) EINSTELLUNG.args = ['--', ...schalter.map((wort) => '--' + wort)];
   const start = document.getElementById('start');
   const hinweis = document.getElementById('hinweis');
   const balken = document.getElementById('balken');
